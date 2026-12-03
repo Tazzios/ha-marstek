@@ -1,3 +1,17 @@
+Version: 2.4  
+New: Support for [Omnibattery](https://github.com/ffunes/Omnibattery) (replaces Marstek Venus Energy Manager)  
+Changed: Order by State of Charge is now off at 0 (was below 5)  
+Improved: Batteries with unknown SOC are skipped  
+Improved: Remainder of the setpoint goes to the first battery, balancing power capped at max battery power  
+Improved: Offset entities accept decimals and kW  
+Improved: Automation mode single, no "already running" warnings; trigger ignores unknown/unavailable and attribute changes  
+Improved: Mode select failures no longer stop the whole run  
+Fix: Priority offset template was never applied  
+Fix: Standby mode was resent every cycle  
+Fix: Setpoints of 0 were rewritten every cycle  
+Fix: Error when grid sensor is unknown/unavailable (setpoint 0 again)  
+Fix: Multiple matching entities produced an invalid entity id  
+
 Version: 2.3  
 Fix: custom template now sets raw_setpoint instead of corrected_net_load.  
 
