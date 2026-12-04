@@ -1,0 +1,477 @@
+blueprint:
+  name: Deye X range on the Meter
+  source_url: https://github.com/Tazzios/ha-marstek/blob/main/blueprints/deye%20x%20range%20om%20blueprint.yaml
+  description: >
+    Control a Deye hybrid inverter battery (e.g. via the Solarman integration) according to a grid sensor
+    and a target range, or a manual setpoint template.
+
+    The inverter keeps running in its own (zero export) work mode. This blueprint limits the
+    battery charge and discharge current, and can optionally switch grid charging on for forced charging.
+
+    **Version: 1.0**
+
+    📘 [Documentation](https://github.com/Tazzios/ha-marstek/blob/main/blueprints/Deye.md)
+
+  author: Tazzios
+  domain: automation
+  input:
+    inverter_section:
+      name: Inverter entities
+      icon: mdi:solar-power-variant
+      input:
+        battery_power_entity:
+          name: Battery power
+          description: Sensor with the actual battery power.
+          selector:
+            entity:
+              filter:
+                domain: sensor
+                device_class: power
+        battery_power_invert:
+          name: Invert battery power
+          description: The blueprint expects discharging = positive. Enable this when your sensor reports charging as positive.
+          default: false
+          selector:
+            boolean: {}
+        battery_soc_entity:
+          name: Battery State of Charge
+          selector:
+            entity:
+              filter:
+                domain: sensor
+                device_class: battery
+        battery_voltage_entity:
+          name: Battery voltage (optional)
+          description: Used to convert Watt to Ampere. When empty the nominal voltage below is used.
+          default: ""
+          selector:
+            entity:
+              filter:
+                domain: sensor
+                device_class: voltage
+        battery_voltage_nominal:
+          name: Nominal battery voltage
+          description: Fallback voltage when the voltage sensor is empty or unavailable.
+          default: 51.2
+          selector:
+            number:
+              min: 12
+              max: 800
+              step: 0.1
+              mode: box
+              unit_of_measurement: "V"
+        charge_current_entity:
+          name: Battery max charge current
+          description: Number entity, e.g. "Battery Max Charging Current".
+          selector:
+            entity:
+              filter:
+                domain: number
+        discharge_current_entity:
+          name: Battery max discharge current
+          description: Number entity, e.g. "Battery Max Discharging Current".
+          selector:
+            entity:
+              filter:
+                domain: number
+        grid_charge_switch:
+          name: Grid charging switch (optional)
+          description: Switch, e.g. "Battery Grid Charging". Only used with the setpoint template (forced charging). The Time of Use program must allow grid charging.
+          default: ""
+          selector:
+            entity:
+              filter:
+                domain: switch
+        grid_charge_current_entity:
+          name: Grid charge current (optional)
+          description: Number entity, e.g. "Battery Grid Charging Current".
+          default: ""
+          selector:
+            entity:
+              filter:
+                domain: number
+
+    battery_section:
+      name: Battery limits
+      icon: mdi:battery-plus-variant
+      collapsed: true
+      input:
+        battery_soc_min:
+          name: Minimum State of Charge
+          description: Below this level the battery will not discharge.
+          default: 10
+          selector:
+            number:
+              min: 0
+              max: 50
+              unit_of_measurement: "%"
+        battery_soc_max:
+          name: Maximum State of Charge
+          description: Above this level the battery will not charge.
+          default: 100
+          selector:
+            number:
+              min: 50
+              max: 100
+              unit_of_measurement: "%"
+        setpoint_min:
+          name: Maximum charging
+          description: Maximum charge power. 0 disables charging.
+          default: 5000
+          selector:
+            number:
+              min: 0
+              max: 20000
+              mode: box
+              unit_of_measurement: "Watt"
+        setpoint_max:
+          name: Maximum discharging
+          description: Maximum discharge power. 0 disables discharging.
+          default: 5000
+          selector:
+            number:
+              min: 0
+              max: 20000
+              mode: box
+              unit_of_measurement: "Watt"
+        min_current_step:
+          name: Minimum current change
+          description: Only write a new current when it differs at least this much from the current value. Limits writes to the inverter.
+          default: 2
+          selector:
+            number:
+              min: 1
+              max: 50
+              unit_of_measurement: "A"
+
+    setpoint_section:
+      name: Setpoint
+      icon: mdi:gauge
+      input:
+        grid_entity:
+          name: Grid
+          description: Entity measuring net grid (import = positive).
+          selector:
+            entity:
+              filter:
+                domain: sensor
+                device_class: power
+        setpoint_target_min:
+          name: Grid target minimum value
+          description: Lower limit for the grid target band (in Watts).
+          default: -50
+          selector:
+            number:
+              min: -25000
+              max: 25000
+              mode: box
+              unit_of_measurement: "Watt"
+        setpoint_target_max:
+          name: Grid target maximum value
+          description: Upper limit for the grid target band (in Watts).
+          default: 50
+          selector:
+            number:
+              min: -25000
+              max: 25000
+              mode: box
+              unit_of_measurement: "Watt"
+
+    setpoint_advanced_section:
+      name: Advanced setpoint settings
+      icon: mdi:pencil-ruler
+      collapsed: true
+      input:
+        offset_entity:
+          name: Offset entities
+          description: Entities whose value (in Watts) should be subtracted from the grid sensor. E.g. car charger power.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                domain:
+                  - sensor
+                  - number
+                  - input_number
+        setpoint_template:
+          name: Setpoint template
+          description: Custom battery setpoint in Watt (positive = discharge, negative = charge). The grid target range is still respected.
+          default: ""
+          selector:
+            template:
+
+    smooth_section:
+      name: Smoothing
+      icon: mdi:waves
+      collapsed: true
+      input:
+        smoothing_factor:
+          name: Smoothing factor inside range
+          description: Inside the grid target range the battery power ramps down to 0 with this factor. Outside the range the setpoint is applied directly. Set to 1 to disable.
+          default: 0.7
+          selector:
+            number:
+              step: 0.01
+              min: 0.01
+              max: 1
+
+    script_section:
+      name: Script options
+      icon: mdi:cog
+      collapsed: true
+      input:
+        start_condition:
+          name: Start conditions
+          description: Optional conditions that must be met before this automation runs.
+          default: []
+          selector:
+            condition:
+        stop_action:
+          name: Stop action
+          description: Behavior when start conditions are not met.
+          default: "Release control (max currents)"
+          selector:
+            select:
+              mode: dropdown
+              options:
+                - "Release control (max currents)"
+                - "Run script with setpoint 0"
+                - "Do not run the script"
+        stop_action_additional:
+          name: Additional stop actions
+          default: []
+          selector:
+            action:
+        update_interval:
+          name: Update interval
+          description: Time to wait before processing new grid sensor readings.
+          default:
+            seconds: 15
+          selector:
+            duration: {}
+        debug:
+          name: Debug log
+          default: false
+          selector:
+            boolean: {}
+
+mode: single
+max_exceeded: silent
+
+variables:
+  battery_power_entity: !input battery_power_entity
+  battery_power_invert: !input battery_power_invert
+  battery_soc_entity: !input battery_soc_entity
+  battery_voltage_entity: !input battery_voltage_entity
+  battery_voltage_nominal: !input battery_voltage_nominal
+  charge_current_entity: !input charge_current_entity
+  discharge_current_entity: !input discharge_current_entity
+  grid_charge_switch: !input grid_charge_switch
+  grid_charge_current_entity: !input grid_charge_current_entity
+  min_battery_level: !input battery_soc_min
+  max_battery_level: !input battery_soc_max
+  setpoint_min: !input setpoint_min
+  min_setpoint: "{{ 0 - (setpoint_min | float) }}"
+  max_setpoint: !input setpoint_max
+  min_current_step: !input min_current_step
+  grid_entity: !input grid_entity
+  offset_entity: !input offset_entity
+  target_min: !input setpoint_target_min
+  target_max: !input setpoint_target_max
+  smoothing_factor: !input smoothing_factor
+  start_condition: !input start_condition
+  stop_action: !input stop_action
+  stop_action_additional: !input stop_action_additional
+  debug: !input debug
+
+trigger:
+  - trigger: state
+    entity_id: !input grid_entity
+  - trigger: homeassistant
+    event: start
+
+action:
+  - variables:
+      voltage: >
+        {% set v = states(battery_voltage_entity) | float(0) if battery_voltage_entity else 0 %}
+        {{ v if v > 10 else battery_voltage_nominal | float }}
+      max_charge_a: "{{ state_attr(charge_current_entity, 'max') | float(100) }}"
+      max_discharge_a: "{{ state_attr(discharge_current_entity, 'max') | float(100) }}"
+      template_active: false
+      setpoint: 0
+
+  # Start condition not met
+  - if:
+      - condition: not
+        conditions:
+          - condition: or
+            conditions:
+              - condition: template
+                value_template: "{{ start_condition is none or start_condition == [] }}"
+              - condition: !input start_condition
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ stop_action_additional is not none and stop_action_additional != [] }}"
+        then: !input stop_action_additional
+      - if:
+          - condition: template
+            value_template: "{{ stop_action == 'Do not run the script' }}"
+        then:
+          - stop: "Stopped by stop_action"
+      - variables:
+          release: "{{ stop_action == 'Release control (max currents)' }}"
+      - if:
+          - condition: template
+            value_template: "{{ states(charge_current_entity) | float(-1) != (max_charge_a | int if release else 0) }}"
+        then:
+          - action: number.set_value
+            continue_on_error: true
+            target:
+              entity_id: "{{ charge_current_entity }}"
+            data:
+              value: "{{ max_charge_a | int if release else 0 }}"
+      - if:
+          - condition: template
+            value_template: "{{ states(discharge_current_entity) | float(-1) != (max_discharge_a | int if release else 0) }}"
+        then:
+          - action: number.set_value
+            continue_on_error: true
+            target:
+              entity_id: "{{ discharge_current_entity }}"
+            data:
+              value: "{{ max_discharge_a | int if release else 0 }}"
+      - if:
+          - condition: template
+            value_template: "{{ grid_charge_switch != '' and is_state(grid_charge_switch, 'on') }}"
+        then:
+          - action: switch.turn_off
+            continue_on_error: true
+            target:
+              entity_id: "{{ grid_charge_switch }}"
+      - delay: !input update_interval
+      - stop: "Start condition not met"
+
+  # Start condition met: calculate setpoint
+  - variables:
+      grid: >
+        {% set unit = state_attr(grid_entity, 'unit_of_measurement') %}
+        {% set g = states(grid_entity) | float(none) %}
+        {{ none if g is none else g * (1000 if unit == 'kW' else 1) }}
+
+  # Fix: do not crash on an unavailable grid sensor, keep last values
+  - if:
+      - condition: template
+        value_template: "{{ grid is none or states(battery_power_entity) | float(none) is none }}"
+    then:
+      - stop: "Grid or battery power sensor unavailable"
+
+  - variables:
+      battery_power: >
+        {% set p = states(battery_power_entity) | float(0) %}
+        {% set unit = state_attr(battery_power_entity, 'unit_of_measurement') %}
+        {% set p = p * (1000 if unit == 'kW' else 1) %}
+        {{ -p if battery_power_invert else p }}
+      offset_total: >
+        {{ (offset_entity if offset_entity is list else [offset_entity])
+           | reject('eq', '') | map('states') | map('float', 0) | sum }}
+      # Grid power as it would be without the battery
+      corrected_net_load: "{{ grid + battery_power - offset_total }}"
+      setpoint_template: !input setpoint_template
+      template_active: "{{ setpoint_template | string | trim != '' }}"
+      setpoint: >
+        {% if template_active %}
+          {% set sp = setpoint_template | float(0) %}
+          {# Fix: predicted grid = load - battery; keep it inside the target range #}
+          {% set predicted = corrected_net_load - sp %}
+          {% if predicted > target_max %}
+            {% set sp = corrected_net_load - target_max %}
+          {% elif predicted < target_min %}
+            {% set sp = corrected_net_load - target_min %}
+          {% endif %}
+        {% elif corrected_net_load > target_max %}
+          {% set sp = corrected_net_load - target_max %}
+        {% elif corrected_net_load < target_min %}
+          {% set sp = corrected_net_load - target_min %}
+        {% else %}
+          {# Inside range: ramp to 0 (smoothing only inside the range, by design) #}
+          {% set sp = (1 - smoothing_factor) * battery_power %}
+        {% endif %}
+        {% set soc = states(battery_soc_entity) | float(50) %}
+        {% if sp > 0 and soc < min_battery_level %}{% set sp = 0 %}{% endif %}
+        {% if sp < 0 and soc > max_battery_level %}{% set sp = 0 %}{% endif %}
+        {% set sp = [[sp, min_setpoint | float] | max, max_setpoint | float] | min %}
+        {{ sp | round(0) }}
+
+  - variables:
+      charge_a: >
+        {{ [((-setpoint if setpoint < 0 else 0) / voltage) | round(0, 'ceil'), max_charge_a] | min | int }}
+      discharge_a: >
+        {{ [((setpoint if setpoint > 0 else 0) / voltage) | round(0, 'ceil'), max_discharge_a] | min | int }}
+      grid_charge_on: "{{ template_active and setpoint < 0 }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ debug }}"
+    then:
+      - action: logbook.log
+        data:
+          name: "Deye debug"
+          message: >
+            grid: {{ grid | default('-') }}, battery: {{ battery_power | default('-') }},
+            corrected: {{ corrected_net_load | default('-') }}, setpoint: {{ setpoint }} W,
+            voltage: {{ voltage }}, charge: {{ charge_a }} A, discharge: {{ discharge_a }} A,
+            grid charge: {{ grid_charge_on }}
+
+  # Write only when the change is large enough (limits inverter writes)
+  - if:
+      - condition: template
+        value_template: >
+          {% set cur = states(discharge_current_entity) | float(-100) %}
+          {{ (cur - discharge_a) | abs >= min_current_step or (discharge_a == 0 and cur != 0) }}
+    then:
+      - action: number.set_value
+        continue_on_error: true
+        target:
+          entity_id: "{{ discharge_current_entity }}"
+        data:
+          value: "{{ discharge_a }}"
+
+  - if:
+      - condition: template
+        value_template: >
+          {% set cur = states(charge_current_entity) | float(-100) %}
+          {{ (cur - charge_a) | abs >= min_current_step or (charge_a == 0 and cur != 0) }}
+    then:
+      - action: number.set_value
+        continue_on_error: true
+        target:
+          entity_id: "{{ charge_current_entity }}"
+        data:
+          value: "{{ charge_a }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ grid_charge_switch != '' }}"
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ grid_charge_on and grid_charge_current_entity != '' and (states(grid_charge_current_entity) | float(-100) - charge_a) | abs >= min_current_step }}"
+        then:
+          - action: number.set_value
+            continue_on_error: true
+            target:
+              entity_id: "{{ grid_charge_current_entity }}"
+            data:
+              value: "{{ charge_a }}"
+      - if:
+          - condition: template
+            value_template: "{{ (states(grid_charge_switch) == 'on') != grid_charge_on }}"
+        then:
+          - action: "switch.turn_{{ 'on' if grid_charge_on else 'off' }}"
+            continue_on_error: true
+            target:
+              entity_id: "{{ grid_charge_switch }}"
+
+  - delay: !input update_interval

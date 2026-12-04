@@ -5,6 +5,8 @@ This Home Assistant automation controls Marstek batteries according to a **grid 
 
 [Documentation: Getting started and settings overview](https://github.com/Tazzios/ha-marstek/blob/main/blueprints/Documentation.md)
 
+[Deye version of this blueprint](Deye.md)
+
 ## Features
 - Dynamic load balancing across multiple batteries  
 - SOC-based inclusion/exclusion for optimal battery health  
