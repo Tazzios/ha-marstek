@@ -4,7 +4,7 @@ Changed: Order by State of Charge is now off at 0 (was below 5)
 Improved: Batteries with unknown SOC are skipped  
 Improved: Remainder of the setpoint goes to the first battery, balancing power capped at max battery power  
 Improved: Offset entities accept decimals and kW  
-Improved: Automation mode single, no "already running" warnings; trigger ignores unknown/unavailable and attribute changes  
+Improved: Automation mode single, no "already running" warnings; trigger ignores attribute changes  
 Improved: Mode select failures no longer stop the whole run  
 Fix: Priority offset template was never applied  
 Fix: Standby mode was resent every cycle  

@@ -6,7 +6,10 @@ blueprint:
 
     **Version: 2.4**
 
-    Fixes: priority offset, standby mode check, grid unavailable stop, SOC unknown handling, Omnibattery support.
+    Changed: Order by State of Charge is now off at 0 (was below 5)
+    
+    Fixes & improvements: priority offset, standby mode check, grid unavailable stop, SOC unknown handling, log warnings.
+    
 
     📘 [Information ](https://github.com/Tazzios/ha-marstek/tree/main/blueprints) and [documentation](https://github.com/Tazzios/ha-marstek/blob/main/blueprints/Documentation.md)
 
@@ -362,11 +365,11 @@ mode: single
 max_exceeded: silent
 
 triggers:
+  # Also trigger on unknown/unavailable: grid is then none and the setpoint goes to 0.
+  # to: ~ = every state change, but no attribute-only changes.
   - trigger: state
     entity_id: !input grid_entity
-    not_to:
-      - unknown
-      - unavailable
+    to: ~
   - trigger: homeassistant
     event: start
 
