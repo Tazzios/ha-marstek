@@ -8,15 +8,16 @@ This Home Assistant automation controls Marstek batteries according to a **grid 
 ## Features
 - Dynamic load balancing across multiple batteries  
 - SOC-based inclusion/exclusion for optimal battery health  
-- Optional offsets for other power consumers (e.g., EV chargers)    
+- Optional offsets for other power consumers (e.g., EV chargers), sensors in W or kW    
 - Keep SOC`s within x% of each other option to ensure equal usage over time or Rotates by priority template.  
 - Set grid target range, create a deadband.
-- Setpoint template, Do you not want to follow the grid and do something custom?   
+- Setpoint template, Do you not want to follow the grid and do something custom? The template value is used directly as setpoint (positive = discharge, negative = charge); the grid target range then acts as limit.   
 - Minimum and maximum power option.
 - Smooth transitions, minimum and maximum different in setpoint changes.
 - Adjustable Smoothing factors; when passing zero, above a level and when near grid targets.
 - Start condition, Set a start condition before the script is allowed to run
 - Stop action, When the start condition is not met do something else instead.
+- Works with ESPHome (fonske / Superduper1969), marstek_venus_modbus and Omnibattery.
 
 ## Getting your Marstek in Home assistant
 If you do not have the Marstek in Home assistant yet.
@@ -24,16 +25,16 @@ If you do not have the Marstek in Home assistant yet.
 Easy way  
 1. Marstek venus with firmware that supports TCP modbus and connected ethernet cable (not wifi)
 2. HA integration [ marstek venus modbus](https://github.com/ViperRNMC/marstek_venus_modbus/tree/main) or [Omnibattery](https://github.com/ffunes/Omnibattery)
-3. Enabled the neccesary entities mentioned below. 
+3. Enable the necessary entities (the blueprint finds them by name, English, Dutch and German names are recognised): `rs485_control_mode`, `forcible_charge_discharge`, `ac_power`, `forcible_charge_power`, `forcible_discharge_power` and `state_of_charge`. 
 
 Old way
 - Marstek Venus E v1,v2 or v3.
 - Supported ESPHome configurations
   - [fonske/MarstekVenus-LilygoRS485](https://github.com/fonske/MarstekVenus-LilygoRS485)  
-  - [onske/MarstekVenus-M5stackRS485](https://github.com/fonske/MarstekVenus-M5stackRS485)  
+  - [fonske/MarstekVenus-M5stackRS485](https://github.com/fonske/MarstekVenus-M5stackRS485)  
   - [Superduper1969/MarstekVenus-LilygoRS485](https://github.com/Superduper1969/MarstekVenus-LilygoRS485)
     
-or other ESPHOME software that has the following entities endig with in home assistant:
+or other ESPHOME software that has the following entities ending with in home assistant:
   - `rs485_control_mode`  
   - `forcible_charge_discharge`  
   - `ac_power`  
