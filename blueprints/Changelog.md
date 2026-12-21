@@ -6,6 +6,7 @@ Improved: Remainder of the setpoint goes to the first battery, balancing power c
 Improved: Offset entities accept decimals and kW  
 Improved: Automation mode single, no "already running" warnings; trigger ignores attribute changes  
 Improved: Mode select failures no longer stop the whole run  
+Fix: Grid limit check with setpoint template had the wrong sign  
 Fix: Priority offset template was never applied  
 Fix: Standby mode was resent every cycle  
 Fix: Setpoints of 0 were rewritten every cycle  
