@@ -460,6 +460,7 @@ actions:
 
               setpoint: >
                 {% set raw_setpoint = 0 %}
+                {% set insiderange = false %}
                 {% if setpoint_template | trim != '' %}
 
                 {# Direct setpoint from template #}
