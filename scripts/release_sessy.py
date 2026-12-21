@@ -49,28 +49,28 @@ SESSY_ENTITIES = """\
       battery_strategy_entity: >
         {% set entities = namespace(strategy=[]) %}
         {% for device_id in device_ids %}
-          {% set entities.strategy = entities.strategy + [device_entities(device_id) | list | select("search", esv_strategy) | list | join("")] %}
+          {% set entities.strategy = entities.strategy + [device_entities(device_id) | list | select("search", esv_strategy) | first | default("")] %}
         {% endfor %}
         {{ entities.strategy[priority_offset:] + entities.strategy[:priority_offset] }}
 
       battery_setpoint_entity: >
         {% set entities = namespace(setpoint=[]) %}
         {% for device_id in device_ids %}
-          {% set entities.setpoint = entities.setpoint + [device_entities(device_id) | list | select("search", esv_setpoint) | list | join("")] %}
+          {% set entities.setpoint = entities.setpoint + [device_entities(device_id) | list | select("search", esv_setpoint) | first | default("")] %}
         {% endfor %}
         {{ entities.setpoint[priority_offset:] + entities.setpoint[:priority_offset] }}
 
       battery_soc_entity: >
         {% set entities = namespace(soc=[]) %}
         {% for device_id in device_ids %}
-          {% set entities.soc = entities.soc + [device_entities(device_id) | list | select("search", esv_soc) | list | join("")] %}
+          {% set entities.soc = entities.soc + [device_entities(device_id) | list | select("search", esv_soc) | first | default("")] %}
         {% endfor %}
         {{ entities.soc[priority_offset:] + entities.soc[:priority_offset] }}
 
       battery_state_entity: >
         {% set entities = namespace(state=[]) %}
         {% for device_id in device_ids %}
-          {% set entities.state = entities.state + [device_entities(device_id) | list | select("search", esv_state) | list | join("")] %}
+          {% set entities.state = entities.state + [device_entities(device_id) | list | select("search", esv_state) | first | default("")] %}
         {% endfor %}
         {{ entities.state[priority_offset:] + entities.state[:priority_offset] }}
 
@@ -84,65 +84,24 @@ SESSY_DEBUG3 = """\
                 battery_state_entity: {{ battery_state_entity }}
 """
 
-SESSY_ACTIONS = """\
-  - variables:
-      battery_setpoints: >
-        {% set num_optimal = ((setpoint | abs) / balancing_battery_power) | round(0,'ceil') %}
-        {% set batteries = namespace(entities=[], available=[], standby=[]) %}
-
-        {# Verdeel batteries in beschikbaar / standby #}
-        {% for i in range(0,battery_count) %}
-          {% if batteries.available | count < num_optimal
+# Voorwaarden waaronder een Sessy mee mag doen (vervangt de rs485-regel van Marstek)
+SESSY_AVAILABLE = """\
             and states(battery_strategy_entity[i]) == "api"
             and states(battery_state_entity[i]) != "error"
-            and (states(battery_soc_entity[i]) | int >= min_battery_level or setpoint < 0)
             and (states(battery_state_entity[i]) != "battery_empty" or setpoint < 0)
-            and (states(battery_soc_entity[i]) | int <= max_battery_level or setpoint > 0)
-            and (states(battery_state_entity[i]) != "battery_full" or setpoint > 0) %}
-            {% set batteries.available = batteries.available + [i] %}
-          {% else %}
-            {% set batteries.standby = batteries.standby + [i] %}
-          {% endif %}
-        {% endfor %}
+            and (states(battery_state_entity[i]) != "battery_full" or setpoint > 0)
+"""
 
-        {% set divisor = (batteries.available | count) if (batteries.available | count) > 0 else 1 %}
-        {% for i in batteries.available %}
-          {% set value = (setpoint / divisor) | int %}
-
-          {# Pas max en min limieten toe #}
-          {% set value = [[value, -max_battery_power] | max, max_battery_power] | min %}
-          {% if value | abs < min_battery_power %}
-            {% set value = 0 %}
-          {% endif %}
+SESSY_ITEM = """\
           {% set batteries.entities = batteries.entities + [{
             "setpoint": battery_setpoint_entity[i],
             "strategy": battery_strategy_entity[i],
-            "value": value
+            "value": VALUE
           }] %}
-        {% endfor %}
+"""
 
-        {% for i in batteries.standby %}
-          {% set batteries.entities = batteries.entities + [{
-            "setpoint": battery_setpoint_entity[i],
-            "strategy": battery_strategy_entity[i],
-            "value": 0
-          }] %}
-        {% endfor %}
-
-        {{ batteries.entities }}
-
-  - choose:
-      - conditions:
-          - condition: template
-            value_template: "{{ debug }}"
-        sequence:
-          - service: logbook.log
-            data:
-              name: "Debug"
-              message: >
-                Debug4 setpoints
-                battery_setpoints: {{ battery_setpoints }}
-
+# Aansturing van de Sessy's
+SESSY_ACTIONS = """\
   - repeat:
       for_each: >
         {{ battery_setpoints }}
@@ -169,6 +128,27 @@ def sub_once(text, pattern, repl, label, flags=re.S):
     if n != 1:
         sys.exit(f"FOUT: '{label}' matchte {n}x i.p.v. 1x. Pas release_sessy.py aan op de nieuwe Marstek-blueprint.")
     return new
+
+
+def sessy_distribution(block):
+    """Zet de Marstek-verdeling om naar Sessy; restant, cap en SOC-controle blijven gelijk."""
+    b = block
+    b = sub_once(b, r" *\{# Mode options per integration.*?(?= *\{% set batteries = namespace)", "", "mode opties")
+    b = sub_once(b, r" *and \(states\(battery_rs485_control_entity\[i\]\)[^\n]*\n", SESSY_AVAILABLE, "beschikbaarheid")
+    # integratie-detectie weg (zowel beschikbaar als standby)
+    b, n = re.subn(r" *\{# --- Bepaal de integratie --- #\}.*?set opts = [^\n]*\n", "", b, flags=re.S)
+    if n != 2:
+        sys.exit(f"FOUT: 'integratie' matchte {n}x i.p.v. 2x. Pas release_sessy.py aan op de nieuwe Marstek-blueprint.")
+    values = []
+
+    def item(m):
+        values.append(m.group(1))
+        return SESSY_ITEM.replace("VALUE", m.group(1))
+
+    b = re.sub(r' *\{% set batteries\.entities = batteries\.entities \+ \[\{\n\s*"setpointcharge".*?"value": (\w+)\n\s*\}\] %\}\n', item, b, flags=re.S)
+    if values != ["value", "0"]:
+        sys.exit(f"FOUT: 'batterij items' niet herkend ({values}). Pas release_sessy.py aan op de nieuwe Marstek-blueprint.")
+    return b
 
 
 def convert(src):
@@ -206,8 +186,11 @@ def convert(src):
     # RS485 forceren weg
     t = sub_once(t, r"  # --- Force RS485 enable.*?(?=  - variables:\n      battery_setpoints:)", "", "force rs485 actie")
 
-    # Verdeling + aansturing
-    t = sub_once(t, r"  - variables:\n      battery_setpoints: >\n.*?(?=  - delay: !input update_interval)", SESSY_ACTIONS, "acties")
+    # Verdeling uit Marstek overnemen, alleen de aansturing is Sessy-specifiek
+    def actions(m):
+        return sessy_distribution(m.group(1)) + SESSY_ACTIONS
+
+    t = sub_once(t, r"(  - variables:\n      battery_setpoints: >\n.*?)  # --- Nul setpoints.*?(?=  - delay: !input update_interval)", actions, "acties")
 
     # Controle op achtergebleven Marstek-specifieke termen
     left = [w for w in ("rs485", "setpointcharge", "setpointdischarge", "marstek_modbus", "esphome", "battery_mode_entity")

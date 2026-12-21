@@ -33,8 +33,8 @@ Complete reference guide for all configuration inputs in the battery control blu
 
 | Field | Explanation | Example |
 |-------|-------------|---------|
-| **Order by State of Charge** | When enabled (default: true), orders batteries by State of Charge so they stay within 10% of each other. Overrides priority offset template for balanced aging. | Enable (true) for automatic SoC balancing; disable (false) for fixed priority order |
-| **Priority offset template** | Template to rotate battery priority based on a calculated value. Only used if "Keep SOCs within 10%" is disabled. | `{{ now().timetuple().tm_yday }}` rotates daily or `{{ now().hour }}` rotates hourly (not recommended) |
+| **Order by State of Charge** | Percentage step (0-50, default 10). Batteries are ordered by State of Charge, rounded in steps of this value, so they stay within x% of each other. **0 = off**, then the priority offset template is used. | 10 keeps SoC's within 10%; 0 uses the priority offset template |
+| **Priority offset template** | Template to rotate battery priority based on a calculated value. Only used if "Order by State of Charge" is 0. | `{{ now().timetuple().tm_yday }}` rotates daily or `{{ now().hour }}` rotates hourly (not recommended) |
 
 
 
@@ -54,28 +54,28 @@ A **setpoint** is the target power value (in Watts) that the blueprint calculate
 | Field | Explanation | Example |
 |-------|-------------|---------|
 | **Grid** | Select the grid power sensor measuring net consumption. Must be a power sensor with kW or W unit. Positive = grid import, negative = grid export. | Select `sensor.grid_power` or `sensor.net_consumption` |
-| **Grid target minimum value** | Lower limit of grid target band (W). When grid import falls below this, batteries discharge to return to band. Range: -10000 to 5000W | Set to -500 creates deadband where grid can export 0-500W without triggering charge |
-| **Grid target maximum value** | Upper limit of grid target band (W). When grid import exceeds this, batteries charge to return to band. Range: -5000 to 10000W | Set to 500 creates deadband where grid can import 0-500W without triggering discharge |
+| **Grid target minimum value** | Lower limit of grid target band (W). When the grid value falls below this (more export), batteries charge to return to band. Range: -25000 to 25000W | Set to -500: below -500W (export) batteries charge |
+| **Grid target maximum value** | Upper limit of grid target band (W). When the grid value exceeds this (more import), batteries discharge to return to band. Range: -25000 to 25000W | Set to 500: above 500W (import) batteries discharge |
 
 ## Advanced setpoint settings
 Options to adjust or override the setpoint.
 
 | Field | Explanation | Example |
 |-------|-------------|---------|
-| **Offset entities** | Optional sensors whose values (in Watts) are subtracted from grid reading. Excludes certain loads from affecting battery control. Default: none (empty list) | Select `sensor.car_charger_power` and `sensor.pool_heater` to exclude them |
-| setpoint template | Custom Jinja2 template to set the setpoint. Blueprint variables are available. All other logic are still applied. **Important:** The grid target settings will now act as grid load balancing limits.  | {{ states('sensor.solar_power') \| int(0) }} charge solar only. {{ states('input_number.dao_marstek_power') \| float(0) * -1 }} Get the setpoint from [Day Ahead Optimizer](https://github.com/corneel27/day-ahead). |
+| **Offset entities** | Optional sensors (sensor, number, input_number; W or kW, decimals allowed) whose values are subtracted from grid reading. Excludes certain loads from affecting battery control. Default: none (empty list) | Select `sensor.car_charger_power` and `sensor.pool_heater` to exclude them |
+| setpoint template | Custom Jinja2 template that is used directly as the setpoint (W): **positive = discharge, negative = charge**. Blueprint variables are available. All other logic (smoothing, limits, battery selection) is still applied. **Important:** the grid target settings now act as grid limits: the setpoint is corrected when it would push the grid outside the target range. Set a wide grid target range if the template should be followed freely (the default -200 to 200W will limit it often). | `{{ -1 * states('sensor.solar_power') \| float(0) }}` charge with solar power only (negative = charge). `{{ states('input_number.dao_marstek_power') \| float(0) * -1 }}` Get the setpoint from [Day Ahead Optimizer](https://github.com/corneel27/day-ahead), check the sign of your source. |
 
 ## Smoothing Section
 
 | Field | Explanation | Example |
 |-------|-------------|---------|
 | **smoothing factor when passing zero** | Special damping factor when crossing zero (switching between charge/discharge). Lower prevents rapid oscillation. Range: 0.01-1. Default: 0.3 | `0.2` = cautious 5-step crossing; prevents flipping between modes |
-| **Smoothing above** | Applies exponential smoothing only when above this threshold (W). Below this threshold full setpoint is used. Range: 0-5000W | With 1000W: changes under 1000W apply instantly; above 1000W apply smoothing factor |
+| **Smoothing above** | Applies the smoothing factor only when the (discharge) setpoint is above this threshold (W). At or below it no smoothing is used. Range: 0-5000W | With 1000W: setpoints up to 1000W apply instantly; above 1000W the smoothing factor is used |
 | **Smoothing factor** | Damping factor for exponential smoothing (0.01-1). Lower = slower response, more stable; higher = faster response. 1 = no smoothing. Default: 0.7 | `0.5` = change is 50% toward target per cycle; `0.9` = very gradual 9-step response |
 | **Smoothing near targets** |	Additional smoothing range around the configured grid target limits. When approaching a target boundary, the target smoothing factor can be used. Outside the target range it will not be applied. Range: 0-2000W.	| 150W applies additional smoothing within 150W of the  (min/max)target.  | 
 | **Smoothing factor near target**|	Smoothing factor used when approaching the grid target limits. 1 disables this additional smoothing. Range: 0.01-1. |	0.5 slows the final approach to the target|
-| **Minimum differents** | Hysteresis value (W) - minimum change between old and new setpoint to trigger action. Prevents frequent switching due to noise. Range: 0-500W | Set to 50 to ignore changes smaller than 50W |
-| **Maximum differents** | Maximum allowed change (W) between old and new setpoint per cycle. Limits ramp rate to avoid spikes . Range: 50-10000W | Set to 1000 to limit power changes to 1kW per update cycle |
+| **Minimum difference** | Hysteresis value (W) - minimum change between old and new setpoint to trigger action. Prevents frequent switching due to noise. Range: 0-500W | Set to 50 to ignore changes smaller than 50W |
+| **Maximum difference** | Maximum allowed change (W) between old and new setpoint per cycle. Limits ramp rate to avoid spikes . Range: 50-10000W | Set to 1000 to limit power changes to 1kW per update cycle |
 
 Order of smoothing
 The smoothing settings are active within the min/max target range of when min/max target are set the same. The smoothing options are evaluated in the order shown. Only one smoothing factor is selected. After the selected smoothing is applied, the minimum and maximum difference limits are always applied.
@@ -129,6 +129,12 @@ The smoothing settings are active within the min/max target range of when min/ma
 
 # Key Concepts
 
+## Supported integrations
+ESPHome (fonske / Superduper1969), [marstek_venus_modbus](https://github.com/ViperRNMC/marstek_venus_modbus) and [Omnibattery](https://github.com/ffunes/Omnibattery). The blueprint sets the mode per integration (standby/stop/None, charge, discharge). Entities are found by name (English, Dutch and German).
+
+## Setpoint sign
+Positive setpoint = discharge, negative = charge. The remainder of the setpoint (rounding) goes to the first battery, per battery power is capped at `Battery maximum power`.
+
 ## Load Balancing Example
 With `Max optimal power` = 2000W, `Battery maximum power` = 2500W and 3 batteries:
 - 1500W load → uses 1 battery at 1500W
@@ -137,9 +143,11 @@ With `Max optimal power` = 2000W, `Battery maximum power` = 2500W and 3 batterie
 
 ## SoC Sorting Example
 With `Order by State of Charge` on 10% and `setpoint < 0` (charging):
-- Battery A: 80% SoC (rounded to 80%)
-- Battery B: 42% SoC (rounded to 40%)
-- Battery C: 68% SoC (rounded to 70%)
+- Battery A: 80% SoC (rounded up to 90%)
+- Battery B: 42% SoC (rounded up to 50%)
+- Battery C: 68% SoC (rounded up to 70%)
+
+When discharging the SoC is rounded down instead and the order is reversed (highest first). Batteries with an unknown SoC are placed last.
 - Charging order: B → C → A (lowest to highest, ensures balanced aging)
 
 ## Grid target Example
@@ -155,9 +163,9 @@ Other ways to control this is by adjusting min/Max charging to zero under Power 
 ## Deadband Example
 With `Target minimum value` = -200W and `Target maximum value` = 200W:
 - Grid exports 0-200W → no action (within band)
-- Grid exports 250W → batteries discharge to return to band
+- Grid exports 250W → batteries charge to return to band
 - Grid imports 0-200W → no action (within band)
-- Grid imports 250W → batteries charge to return to band
+- Grid imports 250W → batteries discharge to return to band
 
 ### Smoothing Formula
 When crossing zero with `smoothing factor when passing zero` = 0.3:
